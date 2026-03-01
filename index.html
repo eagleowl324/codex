@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DB JOIN Playground</title>
+  <style>
+    :root {
+      font-family: "Pretendard", "Noto Sans KR", system-ui, -apple-system, sans-serif;
+      color: #0f172a;
+      background: #f8fafc;
+    }
+    body { margin: 0; }
+    .wrap {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 24px;
+      display: grid;
+      gap: 18px;
+    }
+    .card {
+      background: white;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 8px 16px rgba(15, 23, 42, 0.04);
+    }
+    h1, h2 { margin: 0 0 12px; }
+    p { margin: 4px 0; line-height: 1.5; }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+    label { font-size: 14px; font-weight: 600; display: grid; gap: 6px; }
+    select, button {
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 10px;
+      background: #fff;
+      font-size: 14px;
+    }
+    button {
+      cursor: pointer;
+      background: #0f172a;
+      color: #fff;
+      font-weight: 600;
+    }
+    .tables {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 14px;
+    }
+    th, td {
+      border: 1px solid #e2e8f0;
+      padding: 8px;
+      text-align: left;
+    }
+    th { background: #f1f5f9; }
+    .matched { background: #dcfce7; }
+    .unmatched { background: #fee2e2; }
+    .chip {
+      display: inline-block;
+      font-size: 12px;
+      border-radius: 999px;
+      padding: 4px 10px;
+      background: #e2e8f0;
+      margin-right: 6px;
+    }
+    .result-count {
+      margin-top: 8px;
+      font-weight: 700;
+      color: #1d4ed8;
+    }
+    .explain {
+      background: #eff6ff;
+      border-left: 4px solid #3b82f6;
+      padding: 10px;
+      border-radius: 8px;
+      font-size: 14px;
+    }
+    @media (max-width: 860px) {
+      .tables { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="card">
+      <h1>데이터베이스 JOIN 플레이그라운드</h1>
+      <p>JOIN을 가장 쉽고 정확하게 이해할 수 있도록, 같은 데이터에 여러 JOIN을 즉시 비교합니다.</p>
+      <div class="controls">
+        <label>
+          JOIN 종류
+          <select id="joinType">
+            <option value="inner">INNER JOIN</option>
+            <option value="left">LEFT JOIN</option>
+            <option value="right">RIGHT JOIN</option>
+            <option value="full">FULL OUTER JOIN</option>
+            <option value="cross">CROSS JOIN</option>
+            <option value="self">SELF JOIN (직원-매니저)</option>
+          </select>
+        </label>
+        <label>
+          LEFT 키
+          <select id="leftKey"></select>
+        </label>
+        <label>
+          RIGHT 키
+          <select id="rightKey"></select>
+        </label>
+        <button id="run">JOIN 실행</button>
+      </div>
+      <p id="definition" class="explain"></p>
+    </section>
+
+    <section class="card tables">
+      <div>
+        <h2>LEFT TABLE: customers</h2>
+        <span class="chip">총 5행</span><span class="chip">기준 테이블</span>
+        <table id="leftTable"></table>
+      </div>
+      <div>
+        <h2>RIGHT TABLE: orders</h2>
+        <span class="chip">총 6행</span><span class="chip">비교 테이블</span>
+        <table id="rightTable"></table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>JOIN 결과</h2>
+      <table id="resultTable"></table>
+      <div class="result-count" id="resultCount"></div>
+    </section>
+  </main>
+
+  <script>
+    const customers = [
+      { customer_id: 1, name: "민준", city: "서울" },
+      { customer_id: 2, name: "서연", city: "부산" },
+      { customer_id: 3, name: "도윤", city: "대구" },
+      { customer_id: 4, name: "지우", city: "광주" },
+      { customer_id: 7, name: "하준", city: "인천" }
+    ];
+
+    const orders = [
+      { order_id: 101, customer_id: 1, amount: 12000 },
+      { order_id: 102, customer_id: 1, amount: 42000 },
+      { order_id: 103, customer_id: 2, amount: 17000 },
+      { order_id: 104, customer_id: 5, amount: 21000 },
+      { order_id: 105, customer_id: 6, amount: 9000 },
+      { order_id: 106, customer_id: 4, amount: 30000 }
+    ];
+
+    const employees = [
+      { employee_id: 1, employee_name: "Alex", manager_id: null },
+      { employee_id: 2, employee_name: "Blair", manager_id: 1 },
+      { employee_id: 3, employee_name: "Chris", manager_id: 1 },
+      { employee_id: 4, employee_name: "Drew", manager_id: 2 }
+    ];
+
+    const joinDescriptions = {
+      inner: "INNER JOIN: 양쪽 테이블에 모두 존재하는 키만 남깁니다.",
+      left: "LEFT JOIN: 왼쪽 테이블의 모든 행을 유지하고, 오른쪽 매칭이 없으면 NULL이 됩니다.",
+      right: "RIGHT JOIN: 오른쪽 테이블의 모든 행을 유지하고, 왼쪽 매칭이 없으면 NULL이 됩니다.",
+      full: "FULL OUTER JOIN: 양쪽의 모든 행을 유지하고, 매칭 실패 쪽은 NULL로 채웁니다.",
+      cross: "CROSS JOIN: 조건 없이 가능한 모든 조합(카테시안 곱)을 생성합니다.",
+      self: "SELF JOIN: 같은 테이블을 자기 자신과 조인해 계층 구조(직원-매니저)를 표현합니다."
+    };
+
+    const joinType = document.getElementById("joinType");
+    const leftKey = document.getElementById("leftKey");
+    const rightKey = document.getElementById("rightKey");
+    const runBtn = document.getElementById("run");
+    const definition = document.getElementById("definition");
+
+    function renderTable(el, rows, highlightKeySet = new Set(), keyField = "customer_id") {
+      if (!rows.length) {
+        el.innerHTML = "<tr><td>데이터 없음</td></tr>";
+        return;
+      }
+      const columns = Object.keys(rows[0]);
+      const head = `<tr>${columns.map(c => `<th>${c}</th>`).join("")}</tr>`;
+      const body = rows.map(row => {
+        const cls = highlightKeySet.has(row[keyField]) ? "matched" : "unmatched";
+        return `<tr class="${cls}">${columns.map(c => `<td>${row[c] ?? "NULL"}</td>`).join("")}</tr>`;
+      }).join("");
+      el.innerHTML = head + body;
+    }
+
+    function toMap(rows, key) {
+      const map = new Map();
+      rows.forEach(r => {
+        const k = r[key];
+        if (!map.has(k)) map.set(k, []);
+        map.get(k).push(r);
+      });
+      return map;
+    }
+
+    function runJoin(type, lRows, rRows, lKey, rKey) {
+      if (type === "self") {
+        return employees.map(emp => {
+          const manager = employees.find(m => m.employee_id === emp.manager_id);
+          return {
+            employee_id: emp.employee_id,
+            employee_name: emp.employee_name,
+            manager_id: emp.manager_id,
+            manager_name: manager ? manager.employee_name : null
+          };
+        });
+      }
+
+      if (type === "cross") {
+        const result = [];
+        lRows.forEach(l => rRows.forEach(r => result.push({ ...prefix("c", l), ...prefix("o", r) })));
+        return result;
+      }
+
+      const lMap = toMap(lRows, lKey);
+      const rMap = toMap(rRows, rKey);
+      const lKeys = Array.from(lMap.keys());
+      const rKeys = Array.from(rMap.keys());
+      const allKeys = new Set([...lKeys, ...rKeys]);
+
+      const result = [];
+      allKeys.forEach(key => {
+        const leftGroup = lMap.get(key) ?? [];
+        const rightGroup = rMap.get(key) ?? [];
+
+        const hasLeft = leftGroup.length > 0;
+        const hasRight = rightGroup.length > 0;
+
+        const emitPairs = () => {
+          leftGroup.forEach(l => {
+            rightGroup.forEach(r => {
+              result.push({ ...prefix("c", l), ...prefix("o", r) });
+            });
+          });
+        };
+
+        if (type === "inner" && hasLeft && hasRight) emitPairs();
+
+        if (type === "left") {
+          if (hasLeft && hasRight) emitPairs();
+          if (hasLeft && !hasRight) {
+            leftGroup.forEach(l => result.push({ ...prefix("c", l), ...nullRight(rRows) }));
+          }
+        }
+
+        if (type === "right") {
+          if (hasLeft && hasRight) emitPairs();
+          if (!hasLeft && hasRight) {
+            rightGroup.forEach(r => result.push({ ...nullLeft(lRows), ...prefix("o", r) }));
+          }
+        }
+
+        if (type === "full") {
+          if (hasLeft && hasRight) emitPairs();
+          if (hasLeft && !hasRight) {
+            leftGroup.forEach(l => result.push({ ...prefix("c", l), ...nullRight(rRows) }));
+          }
+          if (!hasLeft && hasRight) {
+            rightGroup.forEach(r => result.push({ ...nullLeft(lRows), ...prefix("o", r) }));
+          }
+        }
+      });
+      return result;
+    }
+
+    function prefix(prefixLabel, obj) {
+      return Object.fromEntries(Object.entries(obj).map(([k, v]) => [`${prefixLabel}.${k}`, v]));
+    }
+
+    function nullLeft(rows) {
+      return Object.fromEntries(Object.keys(rows[0]).map(k => [`c.${k}`, null]));
+    }
+
+    function nullRight(rows) {
+      return Object.fromEntries(Object.keys(rows[0]).map(k => [`o.${k}`, null]));
+    }
+
+    function renderResult(rows) {
+      const table = document.getElementById("resultTable");
+      const count = document.getElementById("resultCount");
+      if (!rows.length) {
+        table.innerHTML = "<tr><td>결과 없음</td></tr>";
+        count.textContent = "총 0행";
+        return;
+      }
+      const cols = Object.keys(rows[0]);
+      const head = `<tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr>`;
+      const body = rows.map(r => `<tr>${cols.map(c => `<td>${r[c] ?? "NULL"}</td>`).join("")}</tr>`).join("");
+      table.innerHTML = head + body;
+      count.textContent = `총 ${rows.length}행`;
+    }
+
+    function fillKeyOptions() {
+      const lCols = Object.keys(customers[0]);
+      const rCols = Object.keys(orders[0]);
+      leftKey.innerHTML = lCols.map(k => `<option value="${k}">${k}</option>`).join("");
+      rightKey.innerHTML = rCols.map(k => `<option value="${k}">${k}</option>`).join("");
+      leftKey.value = "customer_id";
+      rightKey.value = "customer_id";
+    }
+
+    function update() {
+      definition.textContent = joinDescriptions[joinType.value];
+
+      const type = joinType.value;
+      const lKey = leftKey.value;
+      const rKey = rightKey.value;
+      const result = runJoin(type, customers, orders, lKey, rKey);
+
+      const matchedKeys = new Set();
+      customers.forEach(c => {
+        if (orders.some(o => o[rKey] === c[lKey])) matchedKeys.add(c[lKey]);
+      });
+      const matchedRightKeys = new Set();
+      orders.forEach(o => {
+        if (customers.some(c => c[lKey] === o[rKey])) matchedRightKeys.add(o[rKey]);
+      });
+
+      renderTable(document.getElementById("leftTable"), customers, matchedKeys, lKey);
+      renderTable(document.getElementById("rightTable"), orders, matchedRightKeys, rKey);
+      renderResult(result);
+
+      const disableKeys = type === "cross" || type === "self";
+      leftKey.disabled = disableKeys;
+      rightKey.disabled = disableKeys;
+    }
+
+    joinType.addEventListener("change", update);
+    leftKey.addEventListener("change", update);
+    rightKey.addEventListener("change", update);
+    runBtn.addEventListener("click", update);
+
+    fillKeyOptions();
+    update();
+  </script>
+</body>
+</html>
