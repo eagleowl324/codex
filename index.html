@@ -16,6 +16,7 @@
     button { background: #0f172a; color: #fff; cursor: pointer; font-weight: 700; }
     .desc { margin: 10px 0 0; background: #eff6ff; border-left: 4px solid #3b82f6; padding: 10px; border-radius: 8px; font-size: 14px; }
     .hint { font-size: 13px; color: #475569; margin: 6px 0 0; }
+    .key-hint { margin-top: 8px; font-size: 13px; color: #334155; }
     .tables { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 14px; }
     th, td { border: 1px solid #e2e8f0; padding: 7px; text-align: left; }
@@ -52,6 +53,7 @@
         <button id="run">JOIN 실행</button>
       </div>
       <p id="definition" class="desc"></p>
+      <p id="keyHint" class="key-hint"></p>
       <p id="error" class="error"></p>
     </section>
 
@@ -119,7 +121,8 @@
       leftTable: document.getElementById('leftTable'),
       rightTable: document.getElementById('rightTable'),
       resultTable: document.getElementById('resultTable'),
-      resultCount: document.getElementById('resultCount')
+      resultCount: document.getElementById('resultCount'),
+      keyHint: document.getElementById('keyHint')
     };
 
     function showError(message = '') {
@@ -258,9 +261,12 @@
           renderTable(el.rightTable, datasets.orders, rightMatched, rKey);
         }
 
-        const disableKeySelectors = type === 'cross' || type === 'self';
-        el.leftKey.disabled = disableKeySelectors;
-        el.rightKey.disabled = disableKeySelectors;
+        const keyIgnored = type === 'cross' || type === 'self';
+        el.leftKey.disabled = false;
+        el.rightKey.disabled = false;
+        el.keyHint.textContent = keyIgnored
+          ? '현재 JOIN 유형은 키를 사용하지 않습니다. (선택은 가능하지만 결과에는 반영되지 않음)'
+          : '현재 JOIN 유형은 선택한 LEFT/RIGHT 키를 사용합니다.';
 
         const joined = joinRows(type, datasets.customers, datasets.orders, lKey, rKey);
         renderResult(joined);
